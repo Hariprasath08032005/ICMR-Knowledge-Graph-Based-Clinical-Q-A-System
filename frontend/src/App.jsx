@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, BookOpen, GitBranch, Info, ServerCrash } from "lucide-react";
+import {
+  BookOpen,
+  GitBranch,
+  Info,
+  PanelLeftOpen,
+  ServerCrash,
+} from "lucide-react";
 
-import AnswerPanel from "./components/AnswerPanel";
-import CitationCard from "./components/CitationCard";
+import ChatHistory from "./components/ChatHistory";
+import ChatInput from "./components/ChatInput";
+import ConversationSidebar from "./components/ConversationSidebar";
 import Header from "./components/Header";
 import KnowledgeGraphView from "./components/KnowledgeGraphView";
-import LoadingState from "./components/LoadingState";
-import PipelineStatus from "./components/PipelineStatus";
-import QuestionInput from "./components/QuestionInput";
-import Sidebar from "./components/Sidebar";
-import ValidationPanel from "./components/ValidationPanel";
+import WelcomeScreen from "./components/WelcomeScreen";
 import {
   API_BASE_URL,
   checkHealth,
@@ -20,53 +23,76 @@ import {
   validateAnswer,
 } from "./services/api";
 
-const INITIAL_STAGES = [
-  {
-    id: "m12",
-    name: "Stage 1 · M12 Question Understanding",
-    status: "idle",
-    summary: "Waiting for clinical question",
-    outcomeLabel: null,
-    data: null,
-    error: null,
-  },
-  {
-    id: "m13",
-    name: "Stage 2 · M13 Guideline Selection",
-    status: "idle",
-    summary: "Waiting for M12 structured output",
-    outcomeLabel: null,
-    data: null,
-    error: null,
-  },
-  {
-    id: "m14",
-    name: "Stage 3 · M14 Graph & Evidence Retrieval",
-    status: "idle",
-    summary: "Waiting for M13 selected guidelines",
-    outcomeLabel: null,
-    data: null,
-    error: null,
-  },
-  {
-    id: "m15",
-    name: "Stage 4 · M15 Extractive Answer Generation",
-    status: "idle",
-    summary: "Waiting for M14 retrieved evidence",
-    outcomeLabel: null,
-    data: null,
-    error: null,
-  },
-  {
-    id: "m16",
-    name: "Stage 5 · M16 Citation & Answer Validation",
-    status: "idle",
-    summary: "Waiting for M15 extractive answer",
-    outcomeLabel: null,
-    data: null,
-    error: null,
-  },
-];
+const CONVERSATIONS_STORAGE_KEY = "clinical_qa_conversations";
+
+function makeInitialStages() {
+  return [
+    {
+      id: "m12",
+      name: "Stage 1 · M12 Question Understanding",
+      status: "idle",
+      summary: "Waiting for clinical question",
+      outcomeLabel: null,
+      data: null,
+      error: null,
+    },
+    {
+      id: "m13",
+      name: "Stage 2 · M13 Guideline Selection",
+      status: "idle",
+      summary: "Waiting for M12 structured output",
+      outcomeLabel: null,
+      data: null,
+      error: null,
+    },
+    {
+      id: "m14",
+      name: "Stage 3 · M14 Graph & Evidence Retrieval",
+      status: "idle",
+      summary: "Waiting for M13 selected guidelines",
+      outcomeLabel: null,
+      data: null,
+      error: null,
+    },
+    {
+      id: "m15",
+      name: "Stage 4 · M15 Extractive Answer Generation",
+      status: "idle",
+      summary: "Waiting for M14 retrieved evidence",
+      outcomeLabel: null,
+      data: null,
+      error: null,
+    },
+    {
+      id: "m16",
+      name: "Stage 5 · M16 Citation & Answer Validation",
+      status: "idle",
+      summary: "Waiting for M15 extractive answer",
+      outcomeLabel: null,
+      data: null,
+      error: null,
+    },
+  ];
+}
+
+function loadStoredConversations() {
+  try {
+    const raw = localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (c) => c && typeof c.id === "string" && Array.isArray(c.messages)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function makeTitleFromQuestion(text) {
+  const clean = text.trim().replace(/\s+/g, " ");
+  return clean.length > 52 ? `${clean.slice(0, 50)}…` : clean;
+}
 
 function PipelineOverviewView() {
   const modules = [
@@ -103,7 +129,7 @@ function PipelineOverviewView() {
   ];
 
   return (
-    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto max-w-4xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-2">
         <GitBranch className="h-5 w-5 text-teal-600 dark:text-teal-400" />
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -139,7 +165,7 @@ function PipelineOverviewView() {
 
 function AboutProjectView() {
   return (
-    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto max-w-4xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center gap-2">
         <Info className="h-5 w-5 text-teal-600 dark:text-teal-400" />
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -190,6 +216,21 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState("qa");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [connectionStatus, setConnectionStatus] = useState("checking");
+  const [healthData, setHealthData] = useState(null);
+  const [healthError, setHealthError] = useState(null);
+
+  const [conversations, setConversations] = useState(loadStoredConversations);
+  const [activeConversationId, setActiveConversationId] = useState(
+    () => loadStoredConversations()[0]?.id || null
+  );
+
+  const [draftQuestion, setDraftQuestion] = useState("");
+  const [isRunning, setIsRunning] = useState(false);
+  const [currentStageLabel, setCurrentStageLabel] = useState("");
+  const [activeStages, setActiveStages] = useState(makeInitialStages);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -200,24 +241,16 @@ export default function App() {
     }
   }, [theme]);
 
-  const [connectionStatus, setConnectionStatus] = useState("checking");
-  const [healthData, setHealthData] = useState(null);
-  const [healthError, setHealthError] = useState(null);
-
-  const [question, setQuestion] = useState("");
-  const [inputError, setInputError] = useState(null);
-  const [isRunning, setIsRunning] = useState(false);
-  const [currentStageLabel, setCurrentStageLabel] = useState("");
-  const [pipelineError, setPipelineError] = useState(null);
-
-  const [stages, setStages] = useState(INITIAL_STAGES);
-  const [pipelineResults, setPipelineResults] = useState({
-    m12: null,
-    m13: null,
-    m14: null,
-    m15: null,
-    m16: null,
-  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CONVERSATIONS_STORAGE_KEY,
+        JSON.stringify(conversations)
+      );
+    } catch {
+      // ignore storage quota/availability errors
+    }
+  }, [conversations]);
 
   const refreshHealth = useCallback(async () => {
     setConnectionStatus("checking");
@@ -239,36 +272,91 @@ export default function App() {
     refreshHealth();
   }, [refreshHealth]);
 
-  const updateStage = (id, patch) => {
-    setStages((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...patch } : s))
-    );
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) || null,
+    [conversations, activeConversationId]
+  );
+
+  const activeM12 = useMemo(() => {
+    const msgs = activeConversation?.messages || [];
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (msgs[i].role === "assistant" && msgs[i].m12) {
+        return msgs[i].m12;
+      }
+    }
+    return null;
+  }, [activeConversation]);
+
+  const handleNewChat = () => {
+    setActiveConversationId(null);
+    setDraftQuestion("");
+    setActiveStages(makeInitialStages());
   };
 
-  const handleClear = () => {
-    setQuestion("");
-    setInputError(null);
-    setPipelineError(null);
-    setStages(INITIAL_STAGES);
-    setPipelineResults({ m12: null, m13: null, m14: null, m15: null, m16: null });
+  const handleDeleteConversation = (id) => {
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      if (activeConversationId === id) {
+        setActiveConversationId(next[0]?.id || null);
+      }
+      return next;
+    });
   };
 
-  const handleSubmit = async () => {
-    const trimmed = question.trim();
-    if (!trimmed) {
-      setInputError("Please enter a non-empty clinical question.");
-      return;
-    }
-    if (question.length > 500) {
-      setInputError("Question exceeds the 500-character limit.");
-      return;
+  const appendMessageToConversation = (convId, message, questionForTitle) => {
+    const now = new Date().toISOString();
+    setConversations((prev) => {
+      const exists = prev.some((c) => c.id === convId);
+      if (!exists) {
+        const newConv = {
+          id: convId,
+          title: makeTitleFromQuestion(questionForTitle),
+          createdAt: now,
+          updatedAt: now,
+          messages: [message],
+        };
+        return [newConv, ...prev];
+      }
+      return prev.map((c) =>
+        c.id === convId
+          ? {
+              ...c,
+              updatedAt: now,
+              messages: [...c.messages, message],
+            }
+          : c
+      );
+    });
+  };
+
+  const submitQuestion = async (rawText) => {
+    const question = (rawText ?? draftQuestion).trim();
+    if (!question || question.length > 500 || isRunning) return;
+
+    const now = new Date().toISOString();
+    const convId = activeConversationId || `conv_${Date.now()}`;
+    if (!activeConversationId) {
+      setActiveConversationId(convId);
     }
 
-    setInputError(null);
-    setPipelineError(null);
+    const userMsg = {
+      id: `msg_u_${Date.now()}`,
+      role: "user",
+      text: question,
+      timestamp: now,
+    };
+    appendMessageToConversation(convId, userMsg, question);
+    setDraftQuestion("");
     setIsRunning(true);
-    setStages(INITIAL_STAGES);
-    setPipelineResults({ m12: null, m13: null, m14: null, m15: null, m16: null });
+
+    let stageSnapshot = makeInitialStages();
+    const setStage = (id, patch) => {
+      stageSnapshot = stageSnapshot.map((s) =>
+        s.id === id ? { ...s, ...patch } : s
+      );
+      setActiveStages(stageSnapshot);
+    };
+    setActiveStages(stageSnapshot);
 
     let m12 = null;
     let m13 = null;
@@ -279,23 +367,33 @@ export default function App() {
     // Stage 1: M12 Question Understanding
     try {
       setCurrentStageLabel("Stage 1/5: Understanding clinical question (M12)...");
-      updateStage("m12", { status: "running", summary: "Analyzing question..." });
+      setStage("m12", { status: "running", summary: "Analyzing question..." });
       m12 = await understandQuestion(question);
-      setPipelineResults((prev) => ({ ...prev, m12 }));
-      updateStage("m12", {
+      setStage("m12", {
         status: m12.clarification_required ? "warning" : "success",
         outcomeLabel: m12.intent,
         summary: `Intent: ${m12.intent} · Concepts: ${m12.detected_concepts?.length ?? 0} · Confidence: ${m12.confidence}`,
         data: m12,
       });
     } catch (err) {
-      updateStage("m12", {
+      setStage("m12", {
         status: "error",
         outcomeLabel: "Failed",
         summary: "Question understanding failed",
         error: err.message,
       });
-      setPipelineError(`Stage 1 (M12) failed: ${err.message}`);
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          failedStage: "Stage 1 (M12 Question Understanding)",
+          error: err.message,
+          stages: stageSnapshot,
+        },
+        question
+      );
       setIsRunning(false);
       setCurrentStageLabel("");
       return;
@@ -304,10 +402,9 @@ export default function App() {
     // Stage 2: M13 Guideline Selection
     try {
       setCurrentStageLabel("Stage 2/5: Selecting ICMR guidelines from Neo4j (M13)...");
-      updateStage("m13", { status: "running", summary: "Querying Neo4j workflows..." });
+      setStage("m13", { status: "running", summary: "Querying Neo4j workflows..." });
       m13 = await selectGuidelines(m12, 5);
-      setPipelineResults((prev) => ({ ...prev, m13 }));
-      updateStage("m13", {
+      setStage("m13", {
         status:
           m13.selection_status === "NO_MATCH" || m13.clarification_required
             ? "warning"
@@ -317,13 +414,24 @@ export default function App() {
         data: m13,
       });
     } catch (err) {
-      updateStage("m13", {
+      setStage("m13", {
         status: "error",
         outcomeLabel: "Failed",
         summary: "Guideline selection failed",
         error: err.message,
       });
-      setPipelineError(`Stage 2 (M13) failed: ${err.message}`);
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          failedStage: "Stage 2 (M13 Guideline Selection)",
+          error: err.message,
+          stages: stageSnapshot,
+        },
+        question
+      );
       setIsRunning(false);
       setCurrentStageLabel("");
       return;
@@ -332,23 +440,33 @@ export default function App() {
     // Stage 3: M14 Evidence Retrieval
     try {
       setCurrentStageLabel("Stage 3/5: Retrieving grounded Neo4j evidence chunks (M14)...");
-      updateStage("m14", { status: "running", summary: "Fetching source chunks..." });
+      setStage("m14", { status: "running", summary: "Fetching source chunks..." });
       m14 = await retrieveEvidence(m13, m12, 10);
-      setPipelineResults((prev) => ({ ...prev, m14 }));
-      updateStage("m14", {
+      setStage("m14", {
         status: m14.retrieval_status === "SUCCESS" ? "success" : "warning",
         outcomeLabel: m14.retrieval_status,
         summary: `Status: ${m14.retrieval_status} · Retrieved chunks: ${m14.evidence_count}`,
         data: m14,
       });
     } catch (err) {
-      updateStage("m14", {
+      setStage("m14", {
         status: "error",
         outcomeLabel: "Failed",
         summary: "Evidence retrieval failed",
         error: err.message,
       });
-      setPipelineError(`Stage 3 (M14) failed: ${err.message}`);
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          failedStage: "Stage 3 (M14 Evidence Retrieval)",
+          error: err.message,
+          stages: stageSnapshot,
+        },
+        question
+      );
       setIsRunning(false);
       setCurrentStageLabel("");
       return;
@@ -357,23 +475,33 @@ export default function App() {
     // Stage 4: M15 Extractive Answer Generation
     try {
       setCurrentStageLabel("Stage 4/5: Assembling verbatim extractive answer (M15)...");
-      updateStage("m15", { status: "running", summary: "Assembling excerpts..." });
+      setStage("m15", { status: "running", summary: "Assembling excerpts..." });
       m15 = await generateAnswer(m14, 5);
-      setPipelineResults((prev) => ({ ...prev, m15 }));
-      updateStage("m15", {
+      setStage("m15", {
         status: m15.generation_status === "EXTRACTIVE_ONLY" ? "success" : "warning",
         outcomeLabel: m15.generation_status,
         summary: `Method: ${m15.generation_method} · Excerpts: ${m15.evidence_count}`,
         data: m15,
       });
     } catch (err) {
-      updateStage("m15", {
+      setStage("m15", {
         status: "error",
         outcomeLabel: "Failed",
         summary: "Answer assembly failed",
         error: err.message,
       });
-      setPipelineError(`Stage 4 (M15) failed: ${err.message}`);
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          failedStage: "Stage 4 (M15 Answer Generation)",
+          error: err.message,
+          stages: stageSnapshot,
+        },
+        question
+      );
       setIsRunning(false);
       setCurrentStageLabel("");
       return;
@@ -382,10 +510,9 @@ export default function App() {
     // Stage 5: M16 Citation & Answer Validation
     try {
       setCurrentStageLabel("Stage 5/5: Validating citations against source evidence (M16)...");
-      updateStage("m16", { status: "running", summary: "Verifying citations..." });
+      setStage("m16", { status: "running", summary: "Verifying citations..." });
       m16 = await validateAnswer(m14, m15);
-      setPipelineResults((prev) => ({ ...prev, m16 }));
-      updateStage("m16", {
+      setStage("m16", {
         status:
           m16.validation_status === "VALID"
             ? "success"
@@ -396,39 +523,49 @@ export default function App() {
         summary: `Status: ${m16.validation_status} · Coverage: ${Math.round((m16.citation_coverage ?? 0) * 100)}% (${m16.evidence_match_count}/${m16.citation_count})`,
         data: m16,
       });
+
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          m12,
+          m13,
+          m14,
+          m15,
+          m16,
+          stages: stageSnapshot,
+        },
+        question
+      );
     } catch (err) {
-      updateStage("m16", {
+      setStage("m16", {
         status: "error",
         outcomeLabel: "Failed",
         summary: "Citation validation failed",
         error: err.message,
       });
-      setPipelineError(`Stage 5 (M16) failed: ${err.message}`);
+      appendMessageToConversation(
+        convId,
+        {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          timestamp: new Date().toISOString(),
+          failedStage: "Stage 5 (M16 Citation Validation)",
+          error: err.message,
+          stages: stageSnapshot,
+        },
+        question
+      );
     } finally {
       setIsRunning(false);
       setCurrentStageLabel("");
     }
   };
 
-  const excerptByCitationId = useMemo(() => {
-    const map = {};
-    for (const ex of pipelineResults.m15?.excerpts || []) {
-      map[ex.citation_id] = ex;
-    }
-    return map;
-  }, [pipelineResults.m15]);
-
-  const pendingCitationSet = useMemo(
-    () => new Set(pipelineResults.m16?.pending_review_citation_ids || []),
-    [pipelineResults.m16]
-  );
-  const scopeCitationSet = useMemo(
-    () => new Set(pipelineResults.m16?.scope_review_citation_ids || []),
-    [pipelineResults.m16]
-  );
-
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
       <Header
         connectionStatus={connectionStatus}
         healthData={healthData}
@@ -438,107 +575,87 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
       />
 
-      <div className="flex flex-1">
-        <Sidebar
+      <div className="flex flex-1 overflow-hidden">
+        <ConversationSidebar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={setActiveConversationId}
+          onNewChat={handleNewChat}
+          onDeleteConversation={handleDeleteConversation}
           healthData={healthData}
           isOpen={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
+          isCollapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onCloseMobile={() => setSidebarOpen(false)}
         />
 
-        <main className="flex-1 p-4 sm:p-6">
-          <div className="mx-auto max-w-5xl space-y-5">
-            {connectionStatus === "disconnected" && (
-              <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
-                <ServerCrash className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-                <div>
-                  <div className="font-semibold">Backend Connection Unavailable</div>
-                  <p className="mt-0.5">
-                    {healthError || `Could not connect to ${API_BASE_URL}/health.`}{" "}
-                    Ensure the FastAPI server is running on{" "}
-                    <code className="font-mono">http://127.0.0.1:8000</code> and click Refresh.
-                  </p>
-                </div>
+        <main className="relative flex flex-1 flex-col overflow-hidden">
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="absolute left-3 top-3 z-10 hidden rounded-lg border border-slate-200 bg-white p-2 text-slate-600 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 lg:inline-flex"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+
+          {connectionStatus === "disconnected" && (
+            <div className="mx-4 mt-3 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200 sm:mx-6">
+              <ServerCrash className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <div>
+                <span className="font-semibold">Backend Disconnected: </span>
+                <span>
+                  {healthError || `Unable to reach ${API_BASE_URL}/health.`} Ensure
+                  FastAPI is running on <code className="font-mono">http://127.0.0.1:8000</code>.
+                </span>
               </div>
-            )}
+            </div>
+          )}
 
-            {activeTab === "qa" && (
-              <>
-                <QuestionInput
-                  question={question}
-                  onChangeQuestion={(val) => {
-                    setQuestion(val);
-                    if (inputError) setInputError(null);
-                  }}
-                  onSubmit={handleSubmit}
-                  onClear={handleClear}
-                  isLoading={isRunning}
-                  validationError={inputError}
-                />
-
-                {isRunning && <LoadingState currentStageLabel={currentStageLabel} />}
-
-                {pipelineError && (
-                  <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                    <div>
-                      <span className="font-semibold">Pipeline Error: </span>
-                      <span>{pipelineError}</span>
-                    </div>
-                  </div>
-                )}
-
-                <PipelineStatus stages={stages} />
-
-                {pipelineResults.m15 && (
-                  <AnswerPanel
-                    answerResult={pipelineResults.m15}
-                    retrievalResult={pipelineResults.m14}
+          {activeTab === "qa" ? (
+            <>
+              <div className="flex-1 overflow-y-auto">
+                {!activeConversation || activeConversation.messages.length === 0 ? (
+                  <WelcomeScreen
+                    onSelectExample={(q) => {
+                      submitQuestion(q);
+                    }}
+                  />
+                ) : (
+                  <ChatHistory
+                    messages={activeConversation.messages}
+                    isRunning={isRunning}
+                    currentStageLabel={currentStageLabel}
+                    activeStages={activeStages}
                   />
                 )}
+              </div>
 
-                {pipelineResults.m15?.citations?.length > 0 && (
-                  <section className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        Source Evidence &amp; Citations ({pipelineResults.m15.citations.length})
-                      </h2>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        Verbatim ICMR excerpts with document, page, and section provenance
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {pipelineResults.m15.citations.map((cit) => (
-                        <CitationCard
-                          key={cit.citation_id}
-                          citation={cit}
-                          excerpt={excerptByCitationId[cit.citation_id]}
-                          isPendingReview={pendingCitationSet.has(cit.citation_id)}
-                          isScopeReview={scopeCitationSet.has(cit.citation_id)}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {pipelineResults.m16 && (
-                  <ValidationPanel validationResult={pipelineResults.m16} />
-                )}
-              </>
-            )}
-
-            {activeTab === "graph" && (
-              <KnowledgeGraphView
-                healthData={healthData}
-                connectionStatus={connectionStatus}
+              <ChatInput
+                value={draftQuestion}
+                onChange={setDraftQuestion}
+                onSubmit={() => submitQuestion(draftQuestion)}
+                isLoading={isRunning}
               />
-            )}
-
-            {activeTab === "pipeline" && <PipelineOverviewView />}
-
-            {activeTab === "about" && <AboutProjectView />}
-          </div>
+            </>
+          ) : (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {activeTab === "graph" && (
+                <KnowledgeGraphView
+                  healthData={healthData}
+                  connectionStatus={connectionStatus}
+                  activeM12={activeM12}
+                />
+              )}
+              {activeTab === "pipeline" && <PipelineOverviewView />}
+              {activeTab === "about" && <AboutProjectView />}
+            </div>
+          )}
         </main>
       </div>
     </div>

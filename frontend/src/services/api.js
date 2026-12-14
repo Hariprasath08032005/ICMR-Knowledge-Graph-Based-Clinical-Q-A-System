@@ -48,6 +48,27 @@ export function fetchGraphVisualization(limit = 50, search = "") {
   });
 }
 
+export function fetchQuestionSpecificGraph({
+  question = "",
+  entityIds = [],
+  entityName = "",
+  maxDepth = 1,
+  limit = 30,
+} = {}) {
+  const params = new URLSearchParams({
+    max_depth: String(maxDepth),
+    limit: String(limit),
+  });
+  if (question) params.set("question", question);
+  if (entityIds && entityIds.length > 0) {
+    params.set("entity_ids", entityIds.join(","));
+  }
+  if (entityName) params.set("entity_name", entityName);
+  return requestJson(`/graph/question-specific?${params.toString()}`, {
+    method: "GET",
+  });
+}
+
 export function understandQuestion(question) {
   return requestJson("/qa/understand", {
     method: "POST",

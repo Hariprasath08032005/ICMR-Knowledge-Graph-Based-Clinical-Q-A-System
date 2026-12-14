@@ -12,8 +12,9 @@ export default function CitationCard({
   excerpt,
   isPendingReview,
   isScopeReview,
+  defaultExpanded = true,
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   const pageLabel =
     citation.page_end && citation.page_end !== citation.page_number

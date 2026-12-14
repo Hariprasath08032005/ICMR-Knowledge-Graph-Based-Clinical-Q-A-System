@@ -74,6 +74,199 @@ def check_neo4j_status_and_stats(
             driver.close()
 
 
+def fetch_question_specific_graph(
+    settings: Settings,
+    entity_ids: list[str] | None = None,
+    entity_name: str | None = None,
+    question: str | None = None,
+    max_depth: int = 1,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Read-only question-specific Neo4j subgraph centered on M12 matched entities."""
+    clean_ids = [eid.strip() for eid in (entity_ids or []) if eid and eid.strip()]
+    clean_name = (entity_name or "").strip().lower()
+    query_text = (question or entity_name or "").strip()
+
+    if not clean_ids and not clean_name:
+        return {
+            "available": True,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": "No clinical entities provided for question-specific graph lookup.",
+        }
+
+    if not settings.is_neo4j_configured:
+        return {
+            "available": False,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": "Neo4j credentials are not configured.",
+        }
+
+    depth = max(1, min(int(max_depth), 2))
+    max_nodes = max(1, min(int(limit), 30))
+    max_rels = 50
+    driver = None
+    try:
+        driver = GraphDatabase.driver(
+            settings.neo4j_uri,
+            auth=(settings.neo4j_username, settings.neo4j_password.get_secret_value()),
+            connection_timeout=4.0,
+        )
+        driver.verify_connectivity()
+
+        seed_cypher = """
+        MATCH (seed:ClinicalEntity)
+        WHERE (size($entity_ids) > 0 AND seed.entity_id IN $entity_ids)
+           OR (size($entity_ids) = 0 AND $entity_name <> '' AND toLower(seed.canonical_name) CONTAINS $entity_name)
+        RETURN seed.entity_id AS id,
+               seed.canonical_name AS label,
+               coalesce(seed.entity_category, 'ClinicalEntity') AS category,
+               coalesce(seed.validation_status, 'PENDING_REVIEW') AS validation_status,
+               seed.source_document_id AS source_document_id,
+               seed.source_page AS source_page
+        LIMIT 10
+        """
+        rel_cypher = f"""
+        MATCH (seed:ClinicalEntity)
+        WHERE seed.entity_id IN $seed_ids
+        MATCH p = (seed)-[*1..{depth}]-(other:ClinicalEntity)
+        WITH relationships(p) AS rel_list
+        UNWIND rel_list AS rel
+        WITH DISTINCT rel
+        WHERE rel.relationship_id IS NOT NULL
+        WITH startNode(rel) AS s, rel, endNode(rel) AS t
+        LIMIT $max_rels
+        RETURN s.entity_id AS src_id,
+               s.canonical_name AS src_label,
+               coalesce(s.entity_category, 'ClinicalEntity') AS src_cat,
+               coalesce(s.validation_status, 'PENDING_REVIEW') AS src_status,
+               s.source_document_id AS src_doc,
+               s.source_page AS src_page,
+               t.entity_id AS tgt_id,
+               t.canonical_name AS tgt_label,
+               coalesce(t.entity_category, 'ClinicalEntity') AS tgt_cat,
+               coalesce(t.validation_status, 'PENDING_REVIEW') AS tgt_status,
+               t.source_document_id AS tgt_doc,
+               t.source_page AS tgt_page,
+               rel.relationship_id AS rel_id,
+               type(rel) AS rel_type,
+               coalesce(rel.validation_status, 'PENDING_REVIEW') AS rel_status,
+               rel.source_document_id AS rel_doc,
+               rel.source_page AS rel_page,
+               rel.source_section AS rel_section
+        """
+
+        with driver.session(database=settings.neo4j_database) as session:
+            seed_rows = session.execute_read(
+                lambda tx: tx.run(
+                    seed_cypher,
+                    entity_ids=clean_ids,
+                    entity_name=clean_name,
+                ).data()
+            )
+            if not seed_rows:
+                return {
+                    "available": True,
+                    "query": query_text,
+                    "matched_entities": [],
+                    "nodes": [],
+                    "relationships": [],
+                    "node_count": 0,
+                    "relationship_count": 0,
+                    "message": "No matching clinical entity was found in the Neo4j graph.",
+                }
+
+            seed_ids = [str(r["id"]) for r in seed_rows]
+            rel_rows = session.execute_read(
+                lambda tx: tx.run(
+                    rel_cypher,
+                    seed_ids=seed_ids,
+                    max_rels=max_rels,
+                ).data()
+            )
+
+        nodes_by_id: dict[str, dict[str, Any]] = {}
+        for sr in seed_rows:
+            nid = str(sr["id"])
+            nodes_by_id[nid] = {
+                "id": nid,
+                "label": str(sr["label"] or nid),
+                "category": str(sr["category"]),
+                "validation_status": str(sr["validation_status"]),
+                "source_document_id": sr["source_document_id"],
+                "source_page": sr["source_page"],
+                "is_seed": True,
+            }
+
+        rels_out: list[dict[str, Any]] = []
+        seen_rels: set[str] = set()
+        for row in rel_rows:
+            for prefix in ("src", "tgt"):
+                nid = str(row[f"{prefix}_id"])
+                if nid not in nodes_by_id and len(nodes_by_id) < max_nodes:
+                    nodes_by_id[nid] = {
+                        "id": nid,
+                        "label": str(row[f"{prefix}_label"] or nid),
+                        "category": str(row[f"{prefix}_cat"]),
+                        "validation_status": str(row[f"{prefix}_status"]),
+                        "source_document_id": row[f"{prefix}_doc"],
+                        "source_page": row[f"{prefix}_page"],
+                        "is_seed": nid in seed_ids,
+                    }
+            rid = str(row["rel_id"])
+            src_id = str(row["src_id"])
+            tgt_id = str(row["tgt_id"])
+            if rid not in seen_rels and src_id in nodes_by_id and tgt_id in nodes_by_id:
+                seen_rels.add(rid)
+                rels_out.append(
+                    {
+                        "id": rid,
+                        "type": str(row["rel_type"]),
+                        "source": src_id,
+                        "target": tgt_id,
+                        "validation_status": str(row["rel_status"]),
+                        "source_document_id": row.get("rel_doc"),
+                        "source_page": row.get("rel_page"),
+                        "source_section": row.get("rel_section"),
+                    }
+                )
+
+        nodes = list(nodes_by_id.values())[:max_nodes]
+        return {
+            "available": True,
+            "query": query_text,
+            "matched_entities": seed_rows,
+            "nodes": nodes,
+            "relationships": rels_out,
+            "node_count": len(nodes),
+            "relationship_count": len(rels_out),
+            "message": "Question-specific graph retrieved successfully.",
+        }
+    except (Neo4jError, OSError, ValueError) as exc:
+        return {
+            "available": False,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": f"Neo4j query failed: {type(exc).__name__}",
+        }
+    finally:
+        if driver is not None:
+            driver.close()
+
+
 def fetch_graph_visualization(
     settings: Settings,
     limit: int = 50,
@@ -184,6 +377,199 @@ def fetch_graph_visualization(
             "node_count": 0,
             "edge_count": 0,
             "detail": f"Neo4j query failed: {type(exc).__name__}",
+        }
+    finally:
+        if driver is not None:
+            driver.close()
+
+
+def fetch_question_specific_graph(
+    settings: Settings,
+    entity_ids: list[str] | None = None,
+    entity_name: str | None = None,
+    question: str | None = None,
+    max_depth: int = 1,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Read-only question-specific Neo4j subgraph centered on M12 matched entities."""
+    clean_ids = [eid.strip() for eid in (entity_ids or []) if eid and eid.strip()]
+    clean_name = (entity_name or "").strip().lower()
+    query_text = (question or entity_name or "").strip()
+
+    if not clean_ids and not clean_name:
+        return {
+            "available": True,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": "No clinical entities provided for question-specific graph lookup.",
+        }
+
+    if not settings.is_neo4j_configured:
+        return {
+            "available": False,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": "Neo4j credentials are not configured.",
+        }
+
+    depth = max(1, min(int(max_depth), 2))
+    max_nodes = max(1, min(int(limit), 30))
+    max_rels = 50
+    driver = None
+    try:
+        driver = GraphDatabase.driver(
+            settings.neo4j_uri,
+            auth=(settings.neo4j_username, settings.neo4j_password.get_secret_value()),
+            connection_timeout=4.0,
+        )
+        driver.verify_connectivity()
+
+        seed_cypher = """
+        MATCH (seed:ClinicalEntity)
+        WHERE (size($entity_ids) > 0 AND seed.entity_id IN $entity_ids)
+           OR (size($entity_ids) = 0 AND $entity_name <> '' AND toLower(seed.canonical_name) CONTAINS $entity_name)
+        RETURN seed.entity_id AS id,
+               seed.canonical_name AS label,
+               coalesce(seed.entity_category, 'ClinicalEntity') AS category,
+               coalesce(seed.validation_status, 'PENDING_REVIEW') AS validation_status,
+               seed.source_document_id AS source_document_id,
+               seed.source_page AS source_page
+        LIMIT 10
+        """
+        rel_cypher = f"""
+        MATCH (seed:ClinicalEntity)
+        WHERE seed.entity_id IN $seed_ids
+        MATCH p = (seed)-[*1..{depth}]-(other:ClinicalEntity)
+        WITH relationships(p) AS rel_list
+        UNWIND rel_list AS rel
+        WITH DISTINCT rel
+        WHERE rel.relationship_id IS NOT NULL
+        WITH startNode(rel) AS s, rel, endNode(rel) AS t
+        LIMIT $max_rels
+        RETURN s.entity_id AS src_id,
+               s.canonical_name AS src_label,
+               coalesce(s.entity_category, 'ClinicalEntity') AS src_cat,
+               coalesce(s.validation_status, 'PENDING_REVIEW') AS src_status,
+               s.source_document_id AS src_doc,
+               s.source_page AS src_page,
+               t.entity_id AS tgt_id,
+               t.canonical_name AS tgt_label,
+               coalesce(t.entity_category, 'ClinicalEntity') AS tgt_cat,
+               coalesce(t.validation_status, 'PENDING_REVIEW') AS tgt_status,
+               t.source_document_id AS tgt_doc,
+               t.source_page AS tgt_page,
+               rel.relationship_id AS rel_id,
+               type(rel) AS rel_type,
+               coalesce(rel.validation_status, 'PENDING_REVIEW') AS rel_status,
+               rel.source_document_id AS rel_doc,
+               rel.source_page AS rel_page,
+               rel.source_section AS rel_section
+        """
+
+        with driver.session(database=settings.neo4j_database) as session:
+            seed_rows = session.execute_read(
+                lambda tx: tx.run(
+                    seed_cypher,
+                    entity_ids=clean_ids,
+                    entity_name=clean_name,
+                ).data()
+            )
+            if not seed_rows:
+                return {
+                    "available": True,
+                    "query": query_text,
+                    "matched_entities": [],
+                    "nodes": [],
+                    "relationships": [],
+                    "node_count": 0,
+                    "relationship_count": 0,
+                    "message": "No matching clinical entity was found in the Neo4j graph.",
+                }
+
+            seed_ids = [str(r["id"]) for r in seed_rows]
+            rel_rows = session.execute_read(
+                lambda tx: tx.run(
+                    rel_cypher,
+                    seed_ids=seed_ids,
+                    max_rels=max_rels,
+                ).data()
+            )
+
+        nodes_by_id: dict[str, dict[str, Any]] = {}
+        for sr in seed_rows:
+            nid = str(sr["id"])
+            nodes_by_id[nid] = {
+                "id": nid,
+                "label": str(sr["label"] or nid),
+                "category": str(sr["category"]),
+                "validation_status": str(sr["validation_status"]),
+                "source_document_id": sr["source_document_id"],
+                "source_page": sr["source_page"],
+                "is_seed": True,
+            }
+
+        rels_out: list[dict[str, Any]] = []
+        seen_rels: set[str] = set()
+        for row in rel_rows:
+            for prefix in ("src", "tgt"):
+                nid = str(row[f"{prefix}_id"])
+                if nid not in nodes_by_id and len(nodes_by_id) < max_nodes:
+                    nodes_by_id[nid] = {
+                        "id": nid,
+                        "label": str(row[f"{prefix}_label"] or nid),
+                        "category": str(row[f"{prefix}_cat"]),
+                        "validation_status": str(row[f"{prefix}_status"]),
+                        "source_document_id": row[f"{prefix}_doc"],
+                        "source_page": row[f"{prefix}_page"],
+                        "is_seed": nid in seed_ids,
+                    }
+            rid = str(row["rel_id"])
+            src_id = str(row["src_id"])
+            tgt_id = str(row["tgt_id"])
+            if rid not in seen_rels and src_id in nodes_by_id and tgt_id in nodes_by_id:
+                seen_rels.add(rid)
+                rels_out.append(
+                    {
+                        "id": rid,
+                        "type": str(row["rel_type"]),
+                        "source": src_id,
+                        "target": tgt_id,
+                        "validation_status": str(row["rel_status"]),
+                        "source_document_id": row.get("rel_doc"),
+                        "source_page": row.get("rel_page"),
+                        "source_section": row.get("rel_section"),
+                    }
+                )
+
+        nodes = list(nodes_by_id.values())[:max_nodes]
+        return {
+            "available": True,
+            "query": query_text,
+            "matched_entities": seed_rows,
+            "nodes": nodes,
+            "relationships": rels_out,
+            "node_count": len(nodes),
+            "relationship_count": len(rels_out),
+            "message": "Question-specific graph retrieved successfully.",
+        }
+    except (Neo4jError, OSError, ValueError) as exc:
+        return {
+            "available": False,
+            "query": query_text,
+            "matched_entities": [],
+            "nodes": [],
+            "relationships": [],
+            "node_count": 0,
+            "relationship_count": 0,
+            "message": f"Neo4j query failed: {type(exc).__name__}",
         }
     finally:
         if driver is not None:

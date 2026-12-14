@@ -9,7 +9,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app.core.config import get_settings
-from backend.app.graph.neo4j_client import fetch_graph_visualization
+from backend.app.graph.neo4j_client import (
+    fetch_graph_visualization,
+    fetch_question_specific_graph,
+)
 
 from backend.app.qa.evidence_retriever import (
     EvidenceRetrievalDatabaseError,
@@ -100,6 +103,27 @@ def get_graph_visualization(limit: int = 50, search: str | None = None) -> dict[
     """Return a bounded read-only Neo4j subgraph for interactive visualization."""
     settings = get_settings()
     return fetch_graph_visualization(settings=settings, limit=limit, search=search)
+
+
+@router.get("/graph/question-specific", summary="Read-only question-specific Neo4j subgraph")
+def get_question_specific_graph(
+    question: str | None = None,
+    entity_ids: str | None = None,
+    entity_name: str | None = None,
+    max_depth: int = 1,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Return a bounded read-only Neo4j subgraph for M12 matched entities."""
+    settings = get_settings()
+    parsed_ids = [e.strip() for e in (entity_ids or "").split(",") if e.strip()]
+    return fetch_question_specific_graph(
+        settings=settings,
+        entity_ids=parsed_ids,
+        entity_name=entity_name,
+        question=question,
+        max_depth=max_depth,
+        limit=limit,
+    )
 
 
 @router.post(

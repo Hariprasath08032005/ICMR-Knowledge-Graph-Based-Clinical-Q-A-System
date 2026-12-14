@@ -470,3 +470,43 @@ def test_live_neo4j_schema_constraints_rollback_and_audit() -> None:
         assert audit.phase3a_cross_check["missing_phase3a_relationships_in_neo4j"] == 0
     finally:
         driver.close()
+
+
+def test_question_specific_graph_endpoint_live_and_empty() -> None:
+    """GET /graph/question-specific returns matching subgraph or honest empty state."""
+    from fastapi.testclient import TestClient
+    from backend.app.main import create_app
+
+    client = TestClient(create_app())
+
+    # 1. Known entity ID from Atrial Fibrillation
+    af = client.get(
+        "/graph/question-specific",
+        params={
+            "question": "What are the investigations for Atrial Fibrillation?",
+            "entity_ids": "disease_atrial_fibrillation_51a196f3f6",
+            "max_depth": 1,
+            "limit": 30,
+        },
+    )
+    assert af.status_code == 200
+    af_data = af.json()
+    assert af_data["available"] is True
+    assert af_data["node_count"] >= 2
+    assert af_data["relationship_count"] >= 1
+    assert any(n["id"] == "disease_atrial_fibrillation_51a196f3f6" for n in af_data["nodes"])
+    assert all(
+        r["validation_status"] in {"VALIDATED", "PENDING_REVIEW"}
+        for r in af_data["relationships"]
+    )
+
+    # 2. Unmatched entity returns honest empty state
+    empty = client.get(
+        "/graph/question-specific",
+        params={"entity_name": "nonexistent_condition_xyz_999"},
+    )
+    assert empty.status_code == 200
+    empty_data = empty.json()
+    assert empty_data["available"] is True
+    assert empty_data["node_count"] == 0
+    assert empty_data["relationship_count"] == 0
