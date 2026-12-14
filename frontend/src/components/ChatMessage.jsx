@@ -222,7 +222,7 @@ export default function ChatMessage({ message }) {
                           </h4>
                           {sec.items.length === 0 ? (
                             <p className="text-xs italic text-slate-500 dark:text-slate-400">
-                              Not available in the retrieved ICMR evidence.
+                              No supporting information was found in the retrieved ICMR evidence for this section.
                             </p>
                           ) : (
                             <div className="space-y-2">
