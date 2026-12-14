@@ -1,0 +1,31 @@
+{
+  "generated_at": "2026-12-14T04:58:27.403795+00:00",
+  "chunk_audit": {
+    "total_chunks": 3444,
+    "valid_chunks": 3444,
+    "missing_document_ids": 0,
+    "missing_page_references": 0,
+    "missing_section_titles": 0,
+    "empty_text": 0,
+    "duplicate_chunk_ids": 0,
+    "chunks_per_document": {
+      "icmr_stw_ptb_eptb": 352,
+      "stw_manual_v1": 1264,
+      "stw_vol_3_2022": 1043,
+      "stw_vol_4_2024": 785
+    }
+  },
+  "validation": {
+    "entities_checked": 2808,
+    "entities_pending_review": 2808,
+    "entities_validated": 0,
+    "entities_rejected": 0,
+    "duplicate_entity_ids_detected": 0,
+    "missing_provenance_records": 0,
+    "relationships_checked": 1837,
+    "relationships_confirmed": 888,
+    "relationships_pending_review": 949,
+    "relationships_rejected": 0,
+    "rejection_reasons": {}
+  }
+}

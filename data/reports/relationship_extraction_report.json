@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-14T04:58:27.403795+00:00",
+  "raw_relationships_extracted": 1847,
+  "deduplicated_relationships": 1837,
+  "relationships_by_type": {
+    "APPLIES_IN_CARE_SETTING": 44,
+    "APPLIES_TO_POPULATION": 127,
+    "HAS_CLINICAL_SIGN": 20,
+    "HAS_CONTRAINDICATION": 115,
+    "HAS_PROCEDURE": 15,
+    "HAS_SYMPTOM": 131,
+    "HAS_TREATMENT": 117,
+    "HAS_WORKFLOW_STEP": 874,
+    "NEXT_WORKFLOW_STEP": 14,
+    "REQUIRES_INVESTIGATION": 146,
+    "REQUIRES_REFERRAL": 234
+  },
+  "relationships_by_document": {
+    "icmr_stw_ptb_eptb": 398,
+    "stw_manual_v1": 678,
+    "stw_vol_3_2022": 517,
+    "stw_vol_4_2024": 244
+  },
+  "relationship_candidates_pending_review": 949,
+  "structurally_confirmed_relationships": 888,
+  "rejected_relationships": 0
+}

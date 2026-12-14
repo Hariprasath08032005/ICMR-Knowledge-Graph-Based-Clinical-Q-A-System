@@ -1,0 +1,100 @@
+{
+  "generated_at": "2026-12-14T05:54:19.745805+00:00",
+  "database": "icmr-clinical-graph",
+  "total_nodes": 14189,
+  "meets_14000_threshold": true,
+  "node_breakdown": {
+    "unique_canonical_clinical_entities": 2808,
+    "entity_mentions": 7692,
+    "document_nodes": 4,
+    "page_nodes": 241,
+    "chunk_nodes": 3444,
+    "provenance_records_total": 11381,
+    "total_graph_nodes": 14189
+  },
+  "nodes_by_label": {
+    "EntityMention": 7692,
+    "Chunk": 3444,
+    "ClinicalEntity": 2808,
+    "Page": 241,
+    "Document": 4
+  },
+  "clinical_entities_by_category": {
+    "WorkflowStep": 1007,
+    "Workflow": 473,
+    "Condition": 388,
+    "Referral": 314,
+    "Contraindication": 147,
+    "Disease": 141,
+    "Medication": 89,
+    "Symptom": 39,
+    "LaboratoryTest": 38,
+    "ClinicalSign": 35,
+    "Procedure": 28,
+    "ClinicalSpecialty": 22,
+    "Treatment": 21,
+    "Investigation": 20,
+    "CareSetting": 17,
+    "ImagingStudy": 15,
+    "PatientPopulation": 14
+  },
+  "total_relationships": 31938,
+  "relationships_by_type": {
+    "HAS_MENTION": 7692,
+    "REFERS_TO": 7692,
+    "MENTIONS": 7588,
+    "HAS_CHUNK": 6888,
+    "HAS_WORKFLOW_STEP": 874,
+    "HAS_PAGE": 241,
+    "REQUIRES_REFERRAL": 234,
+    "REQUIRES_INVESTIGATION": 146,
+    "HAS_SYMPTOM": 131,
+    "APPLIES_TO_POPULATION": 127,
+    "HAS_TREATMENT": 117,
+    "HAS_CONTRAINDICATION": 115,
+    "APPLIES_IN_CARE_SETTING": 44,
+    "HAS_CLINICAL_SIGN": 20,
+    "HAS_PROCEDURE": 15,
+    "NEXT_WORKFLOW_STEP": 14
+  },
+  "clinical_relationships_by_validation_status": {
+    "PENDING_REVIEW": 949,
+    "VALIDATED": 888
+  },
+  "document_count": 4,
+  "page_count": 241,
+  "chunk_count": 3444,
+  "provenance_mention_count": 7692,
+  "orphan_entities": 0,
+  "orphan_chunks": 0,
+  "missing_provenance_entities": 0,
+  "missing_provenance_chunks": 0,
+  "missing_provenance_mentions": 0,
+  "missing_provenance_relationships": 0,
+  "duplicate_canonical_ids": {
+    "Document.document_id": 0,
+    "Page.page_id": 0,
+    "Chunk.chunk_id": 0,
+    "ClinicalEntity.entity_id": 0,
+    "EntityMention.mention_id": 0
+  },
+  "missing_relationship_endpoints": 0,
+  "phase3a_cross_check": {
+    "phase3a_expected_entities": 2808,
+    "neo4j_entities": 2808,
+    "unexpected_entities_in_neo4j": 0,
+    "missing_phase3a_entities_in_neo4j": 0,
+    "phase3a_expected_relationships": 1837,
+    "neo4j_clinical_relationships": 1837,
+    "unexpected_relationships_in_neo4j": 0,
+    "missing_phase3a_relationships_in_neo4j": 0
+  },
+  "ingestion_before_counts": {
+    "total_nodes": 14189,
+    "total_relationships": 31938
+  },
+  "ingestion_after_counts": {
+    "total_nodes": 14189,
+    "total_relationships": 31938
+  }
+}

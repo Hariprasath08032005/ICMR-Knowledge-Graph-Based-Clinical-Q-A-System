@@ -1,0 +1,44 @@
+{
+  "generated_at": "2026-12-14T04:58:27.403795+00:00",
+  "chunks_inspected": 3444,
+  "raw_entities_extracted": 7692,
+  "unique_entities_after_normalization": 2808,
+  "duplicate_entity_mentions_merged": 4884,
+  "entities_by_type": {
+    "CareSetting": 17,
+    "ClinicalSign": 35,
+    "ClinicalSpecialty": 22,
+    "Condition": 388,
+    "Contraindication": 147,
+    "Disease": 141,
+    "ImagingStudy": 15,
+    "Investigation": 20,
+    "LaboratoryTest": 38,
+    "Medication": 89,
+    "PatientPopulation": 14,
+    "Procedure": 28,
+    "Referral": 314,
+    "Symptom": 39,
+    "Treatment": 21,
+    "Workflow": 473,
+    "WorkflowStep": 1007
+  },
+  "unique_entities_by_primary_document": {
+    "icmr_stw_ptb_eptb": 506,
+    "stw_manual_v1": 1116,
+    "stw_vol_3_2022": 822,
+    "stw_vol_4_2024": 364
+  },
+  "raw_entity_mentions_by_document": {
+    "icmr_stw_ptb_eptb": 1169,
+    "stw_manual_v1": 2843,
+    "stw_vol_3_2022": 2324,
+    "stw_vol_4_2024": 1356
+  },
+  "preserved_provenance_mentions_by_document": {
+    "icmr_stw_ptb_eptb": 1169,
+    "stw_manual_v1": 2843,
+    "stw_vol_3_2022": 2324,
+    "stw_vol_4_2024": 1356
+  }
+}

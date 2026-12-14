@@ -98,5 +98,28 @@ Start the FastAPI server from the project root:
   - Repository structure and Python `.venv` configured
   - Environment configuration and non-fatal missing-credential validation
   - FastAPI baseline (`GET /`, `GET /health`, `/docs`)
-  - Automated tests for startup, endpoints, and unconfigured Neo4j handling
-- **Upcoming Phases:** ICMR STW PDF ingestion, Knowledge Graph schema & 14,000+ node construction in Neo4j, guideline retrieval, and citation-backed Q&A.
+- **Phase 2 (M02–M04: Registry, PDF Extraction & Chunking):** Completed
+  - `4` official ICMR STW PDFs (`241` total pages, `238` extracted, `3` OCR-required, `3,444` provenance-preserving chunks)
+- **Phase 3A (M05–M08: Clinical Entity/Relation Extraction, Normalization & Validation):** Completed
+  - `7,692` raw entity mentions → `2,808` unique normalized `:ClinicalEntity` records (`4,884` duplicate mentions merged with provenance preserved)
+  - `1,837` deduplicated clinical relationships (`888` structural `VALIDATED`, `949` clinical `PENDING_REVIEW`, `0` rejected)
+- **Phase 3B (M09–M11: Neo4j Schema, Idempotent Graph Ingestion & Audit):** Completed
+  - Target Neo4j database `icmr-clinical-graph` initialized with `5` uniqueness constraints and `10` property indexes
+  - `14,189` total graph nodes (`4` `:Document`, `241` `:Page`, `3,444` `:Chunk`, `2,808` `:ClinicalEntity`, `7,692` `:EntityMention`) and `31,938` relationships ingested idempotently
+  - Full audit verified (`0` orphans, `0` missing provenance, `0` duplicate IDs) — see [phase3b_report.md](documentation/phase3b_report.md)
+- **Upcoming Phases:** Guideline retrieval, evidence-grounded Q&A endpoints (`M12`–`M17`), evaluation, and UI (`M18`).
+
+## Pipeline Commands (Phases 2–3B)
+
+```powershell
+# Phase 2: Document Registry, PDF Extraction, Chunking
+.\.venv\Scripts\python.exe scripts/run_ingestion.py
+
+# Phase 3A: Entity & Relationship Extraction, Normalization, Validation
+.\.venv\Scripts\python.exe scripts/run_extraction.py
+
+# Phase 3B: Neo4j Dry Run, Live Idempotent Ingestion, and Graph Audit
+.\.venv\Scripts\python.exe scripts/run_graph_ingestion.py --dry-run
+.\.venv\Scripts\python.exe scripts/run_graph_ingestion.py
+.\.venv\Scripts\python.exe scripts/audit_knowledge_graph.py
+```
